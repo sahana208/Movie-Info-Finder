@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Movie Info Finder</title>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#0f1724; --accent:#ff6b6b; --muted: #97a0b3; --glass: rgba(255,255,255,0.03);
+      --text:#e6eef8;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background:linear-gradient(180deg, #021024 0%, #07192b 100%); color:var(--text);
+      min-height:100vh; padding:28px; display:flex; align-items:flex-start; justify-content:center;
+    }
+    .app{width:100%; max-width:1000px}
+    header{display:flex; gap:12px; align-items:center; margin-bottom:18px}
+    header h1{margin:0;font-size:20px}
+    .searchbar{display:flex; gap:8px; flex:1}
+    .searchbox{display:flex; align-items:center; gap:8px; background:var(--glass); padding:10px; border-radius:10px; width:100%}
+    input[type="search"]{flex:1; background:transparent; border:0; outline:none; color:var(--text); font-size:15px}
+    .btn{background:linear-gradient(90deg,var(--accent), #ff8a8a); border:0; padding:10px 12px; border-radius:8px; color:#06202a; font-weight:700; cursor:pointer}
+    .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.04); color:var(--text)}
+    .meta{font-size:13px; color:var(--muted)}
+    .layout{display:grid; grid-template-columns:1fr 360px; gap:18px}
+    @media (max-width:920px){ .layout{grid-template-columns:1fr} .aside{order:2} }
+    .results{background:var(--card); padding:14px; border-radius:12px; min-height:380px}
+    .grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:12px}
+    .movie{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:8px; border-radius:10px; display:flex; flex-direction:column; gap:8px; cursor:pointer; transition:transform .12s}
+    .movie:hover{transform:translateY(-6px)}
+    .poster{width:100%; height:200px; background:#091020; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden}
+    .poster img{width:100%; height:100%; object-fit:cover}
+    .title{font-size:14px; font-weight:700}
+    .sub{font-size:12px; color:var(--muted)}
+    .pagination{display:flex; gap:8px; justify-content:center; margin-top:12px}
+    .footer-note{margin-top:8px; font-size:13px; color:var(--muted); text-align:center}
+
+    .aside{background:var(--card); padding:14px; border-radius:12px; height:fit-content; position:sticky; top:28px}
+    .details h2{margin:0 0 8px 0}
+    .details .row{display:flex; gap:8px; align-items:center; margin-bottom:8px}
+    .big-poster{width:100%; height:400px; background:#091020; border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center}
+    .big-poster img{width:100%; height:100%; object-fit:cover}
+    .muted{color:var(--muted); font-size:13px}
+
+    .msg{background:#101824; border:1px solid rgba(255,255,255,0.03); padding:10px; border-radius:8px; color:var(--muted); text-align:center}
+
+    /* modal-like overlay for small screens */
+    .overlay{position:fixed; inset:0; background:rgba(2,6,23,0.6); display:none; align-items:center; justify-content:center; padding:20px; z-index:40}
+    .overlay.open{display:flex}
+    .detail-card{background:var(--card); border-radius:12px; width:100%; max-width:720px; max-height:90vh; overflow:auto; padding:18px}
+    .close{background:transparent;border:0;color:var(--muted);font-weight:700;cursor:pointer}
+
+    /* small helper */
+    .skeleton{background:linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.06), rgba(255,255,255,0.03));background-size:200% 100%; animation:shimmer 1.2s linear infinite; border-radius:6px}
+    @keyframes shimmer{0%{background-position:-150% 0}100%{background-position:150% 0}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Movie Info Finder</h1>
+      <div class="searchbar" role="search">
+        <div class="searchbox">
+          <input id="q" type="search" placeholder="Search movies (title, e.g. Inception)" aria-label="Search movies" />
+          <button id="searchBtn" class="btn">Search</button>
+        </div>
+      </div>
+      <div class="meta">Source: OMDb • Free key required</div>
+    </header>
+
+    <div class="layout">
+      <section class="results" id="results">
+        <div id="status" class="msg">Search for a movie to begin — try "The Matrix" or "Parasite".</div>
+        <div id="grid" class="grid" style="margin-top:12px"></div>
+        <div class="pagination" id="pagination" style="display:none">
+          <button id="prevBtn" class="btn secondary">Prev</button>
+          <div id="pageInfo" class="muted" style="align-self:center"></div>
+          <button id="nextBtn" class="btn secondary">Next</button>
+        </div>
+
+        <div class="footer-note">Tip: click a movie card to view full details.</div>
+      </section>
+
+      <aside class="aside">
+        <div class="details" id="detailsArea">
+          <div class="muted">Movie details will appear here</div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- mobile overlay for large details -->
+  <div id="overlay" class="overlay" aria-hidden="true">
+    <div class="detail-card" role="dialog" aria-modal="true">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong id="overlayTitle">Details</strong>
+        <button id="closeOverlay" class="close">Close</button>
+      </div>
+      <div id="overlayContent" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <script>
+    // Replace with your OMDb API key
+    const API_KEY = 'YOUR_API_KEY';
+
+    // DOM refs
+    const q = document.getElementById('q');
+    const searchBtn = document.getElementById('searchBtn');
+    const grid = document.getElementById('grid');
+    const status = document.getElementById('status');
+    const detailsArea = document.getElementById('detailsArea');
+    const pagination = document.getElementById('pagination');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const pageInfo = document.getElementById('pageInfo');
+    const overlay = document.getElementById('overlay');
+    const overlayContent = document.getElementById('overlayContent');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const closeOverlay = document.getElementById('closeOverlay');
+
+    let currentQuery = '';
+    let currentPage = 1;
+    let totalResults = 0;
+    const PAGE_SIZE = 10; // OMDb returns 10 results per page
+
+    function showStatus(msg, isError=false){
+      status.innerHTML = msg;
+      status.style.display = 'block';
+      status.style.color = isError ? '#ffb4b4' : '';
+    }
+    function hideStatus(){ status.style.display = 'none' }
+
+    function empty(el){ el.innerHTML = '' }
+
+    function posterOrPlaceholder(url, altText='poster'){
+      if(!url || url === 'N/A'){
+        return `<div style="padding:12px;color:var(--muted);font-size:13px">No poster</div>`;
+      } else {
+        return `<img src="${url}" alt="${escapeHtml(altText)}" loading="lazy" />`;
+      }
+    }
+
+    // basic HTML escape for safety
+    function escapeHtml(s){ return String(s).replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])) }
+
+    async function searchMovies(query, page=1){
+      if(!API_KEY || API_KEY === 'YOUR_API_KEY'){
+        showStatus('⚠️ Please set your OMDb API key in the code (replace YOUR_API_KEY).', true);
+        return { Error: 'No API key' };
+      }
+
+      showStatus('Loading results...');
+      empty(grid);
+      pagination.style.display = 'none';
+
+      const url = `https://www.omdbapi.com/?apikey=${API_KEY}&s=${encodeURIComponent(query)}&page=${page}&type=movie`;
+      try{
+        const resp = await fetch(url);
+        const data = await resp.json();
+
+        if(data.Response === "False"){
+          showStatus(data.Error || 'No results found', true);
+          return data;
+        }
+
+        hideStatus();
+        renderGrid(data.Search);
+        totalResults = parseInt(data.totalResults || data.totalResults === 0 ? data.totalResults : 0);
+        currentPage = page;
+        updatePagination();
+        return data;
+      }catch(err){
+        showStatus('Network or API error — check console.', true);
+        console.error(err);
+        return { Error: err.message };
+      }
+    }
+
+    function renderGrid(items){
+      empty(grid);
+      if(!items || items.length === 0){
+        showStatus('No movies found.');
+        return;
+      }
+      items.forEach(item=>{
+        const card = document.createElement('div');
+        card.className = 'movie';
+        card.innerHTML = `
+          <div class="poster">${posterOrPlaceholder(item.Poster, item.Title)}</div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="title">${escapeHtml(item.Title)}</div>
+            <div class="sub">${escapeHtml(item.Year)} • ${escapeHtml(item.Type)}</div>
+          </div>
+        `;
+        card.addEventListener('click', ()=> loadDetails(item.imdbID));
+        grid.appendChild(card);
+      });
+    }
+
+    async function loadDetails(imdbID){
+      if(!imdbID) return;
+      // fetch details
+      try{
+        const url = `https://www.omdbapi.com/?apikey=${API_KEY}&i=${imdbID}&plot=full`;
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if(data.Response === "False"){
+          detailsArea.innerHTML = `<div class="muted">Details not found</div>`;
+          return;
+        }
+        renderDetails(data);
+      }catch(err){
+        detailsArea.innerHTML = `<div class="muted">Failed to fetch details</div>`;
+        console.error(err);
+      }
+    }
+
+    function renderDetails(d){
+      const html = `
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="big-poster">${posterOrPlaceholder(d.Poster, d.Title)}</div>
+          <h2>${escapeHtml(d.Title)} <span class="muted" style="font-size:14px;font-weight:600">(${escapeHtml(d.Year)})</span></h2>
+          <div class="row"><strong>Genre:</strong> <div class="muted" style="margin-left:8px">${escapeHtml(d.Genre)}</div></div>
+          <div class="row"><strong>Director:</strong> <div class="muted" style="margin-left:8px">${escapeHtml(d.Director)}</div></div>
+          <div class="row"><strong>Actors:</strong> <div class="muted" style="margin-left:8px">${escapeHtml(d.Actors)}</div></div>
+          <div class="row"><strong>Runtime:</strong> <div class="muted" style="margin-left:8px">${escapeHtml(d.Runtime)}</div></div>
+          <div class="row"><strong>IMDB Rating:</strong> <div class="muted" style="margin-left:8px">${escapeHtml(d.imdbRating)}</div></div>
+          <div style="margin-top:8px"><strong>Plot</strong><div class="muted" style="margin-top:6px">${escapeHtml(d.Plot)}</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <a href="https://www.imdb.com/title/${escapeHtml(d.imdbID)}" target="_blank" class="btn secondary">Open on IMDb</a>
+            <button id="openOverlayBtn" class="btn">Open details (overlay)</button>
+          </div>
+        </div>
+      `;
+      detailsArea.innerHTML = html;
+
+      // set overlay button
+      const openOverlayBtn = document.getElementById('openOverlayBtn');
+      openOverlayBtn?.addEventListener('click', ()=>{
+        overlayTitle.textContent = d.Title;
+        overlayContent.innerHTML = `
+          <div style="display:flex;gap:12px;flex-direction:column">
+            <div class="big-poster">${posterOrPlaceholder(d.Poster, d.Title)}</div>
+            <div><strong>Year:</strong> <span class="muted">${escapeHtml(d.Year)}</span></div>
+            <div><strong>Genre:</strong> <span class="muted">${escapeHtml(d.Genre)}</span></div>
+            <div><strong>Director:</strong> <span class="muted">${escapeHtml(d.Director)}</span></div>
+            <div><strong>Actors:</strong> <span class="muted">${escapeHtml(d.Actors)}</span></div>
+            <div><strong>Plot:</strong> <div class="muted">${escapeHtml(d.Plot)}</div></div>
+            <div style="margin-top:8px"><strong>Ratings:</strong>
+              <div class="muted">${(d.Ratings || []).map(r => `${escapeHtml(r.Source)}: ${escapeHtml(r.Value)}`).join(' • ')}</div>
+            </div>
+          </div>
+        `;
+        overlay.classList.add('open');
+        overlay.setAttribute('aria-hidden', 'false');
+      });
+    }
+
+    function updatePagination(){
+      if(!totalResults || totalResults <= PAGE_SIZE){
+        pagination.style.display = 'none';
+        return;
+      }
+      pagination.style.display = 'flex';
+      const lastPage = Math.ceil(totalResults / PAGE_SIZE);
+      pageInfo.textContent = `Page ${currentPage} of ${lastPage} — ${totalResults} results`;
+      prevBtn.disabled = currentPage <= 1;
+      nextBtn.disabled = currentPage >= lastPage;
+    }
+
+    // events
+    searchBtn.addEventListener('click', ()=> {
+      const query = q.value.trim();
+      if(!query) { showStatus('Please type a movie title to search', true); return; }
+      currentQuery = query;
+      currentPage = 1;
+      searchMovies(currentQuery, currentPage);
+    });
+
+    q.addEventListener('keydown', (e)=> { if(e.key === 'Enter') searchBtn.click(); });
+
+    prevBtn.addEventListener('click', ()=> {
+      if(currentPage <= 1) return;
+      currentPage--;
+      searchMovies(currentQuery, currentPage);
+    });
+    nextBtn.addEventListener('click', ()=> {
+      const lastPage = Math.ceil(totalResults / PAGE_SIZE);
+      if(currentPage >= lastPage) return;
+      currentPage++;
+      searchMovies(currentQuery, currentPage);
+    });
+
+    // overlay events
+    closeOverlay.addEventListener('click', ()=> {
+      overlay.classList.remove('open');
+      overlay.setAttribute('aria-hidden', 'true');
+    });
+    overlay.addEventListener('click', (e)=> {
+      if(e.target === overlay) { overlay.classList.remove('open'); overlay.setAttribute('aria-hidden', 'true'); }
+    });
+
+    // prefill a search example optionally:
+    // q.value = 'Inception'; searchBtn.click();
+
+  </script>
+</body>
+</html>
